@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interaktive Reaktionsmechanismen</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: light; }
+  html, body { margin: 0; min-height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; color: #172033; background: #edf2f7; }
+  body { min-height: 100vh; }
+  main { min-height: 100vh; display: grid; grid-template-rows: 64px 1fr; background: #fff; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid #dbe3ec; background: rgba(255,255,255,.96); }
+  header h1 { margin: 0 12px 0 2px; flex: 1; font-size: 21px; letter-spacing: -.02em; }
+  .steuerung { display: flex; align-items: center; gap: 8px; }
+  button { height: 38px; border: 1px solid #bdc9d8; border-radius: 8px; background: #fff; color: #172033; padding: 0 12px; font-size: 13px; cursor: pointer; transition: background .18s ease, border-color .18s ease, color .18s ease, transform .18s ease; }
+  button:hover { border-color: #8396ad; }
+  button:active { transform: scale(.98); }
+  button.aktiv { background: #2563eb; border-color: #2563eb; color: #fff; }
+  #inhalt { display: grid; grid-template-columns: 210px minmax(520px, 1fr) 330px; min-height: 0; }
+  #reaktionen { padding: 14px 12px; border-right: 1px solid #dbe3ec; background: #f7f9fc; }
+  #reaktionen h2 { margin: 4px 6px 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #64748b; }
+  #reaktionen button { display: block; width: 100%; height: auto; min-height: 46px; margin: 6px 0; text-align: left; line-height: 1.25; }
+  #reaktionen button.aktiv { box-shadow: 0 5px 14px rgba(37,99,235,.16); }
+  #karte { position: relative; min-width: 0; overflow: hidden; background: #fff; }
+  #reaktionsSvg { display: block; width: 100%; height: 100%; min-height: 620px; }
+  #reaktionsSvg text { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+  .knoten rect { fill: #fff; stroke: #9aa8b8; stroke-width: 1.5; rx: 8; transition: .35s ease; }
+  .knoten text { fill: #172033; text-anchor: middle; pointer-events: none; }
+  .knoten .formel { font-size: 17px; font-weight: 700; }
+  .knoten .name { font-size: 12px; fill: #64748b; }
+  .knoten { cursor: pointer; }
+  .knoten:hover rect { stroke: #2563eb; stroke-width: 2.5; }
+  .knoten.aktiv rect { stroke: #2563eb; stroke-width: 4; filter: drop-shadow(0 5px 9px rgba(37,99,235,.18)); }
+  .knoten.aktiv text { fill: #1d4ed8; }
+  .kante { fill: none; stroke: #86aee0; stroke-width: 5; stroke-linecap: round; transition: stroke .35s ease, stroke-width .35s ease, opacity .35s ease; }
+  .kante-basis { fill: none; stroke: transparent; stroke-width: 22; cursor: pointer; }
+  .kante.aktiv { stroke: #2563eb; stroke-width: 7; stroke-dasharray: 10 8; animation: strom .75s linear infinite; filter: drop-shadow(0 2px 4px rgba(37,99,235,.25)); }
+  .kanten-label { fill: #475569; font-size: 12px; text-anchor: middle; pointer-events: none; }
+  #info { border-left: 1px solid #dbe3ec; background: #eef3f8; padding: 16px; overflow-y: auto; }
+  #info h2 { margin: 4px 0 6px; font-size: 18px; }
+  #reaktionTyp { display: inline-block; margin-bottom: 10px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; padding: 5px 9px; font-size: 12px; }
+  #mechanismus { height: 250px; border: 1px solid #d1dae6; border-radius: 12px; background: #fff; overflow: hidden; margin: 12px 0; }
+  #mechanismusSvg { display: block; width: 100%; height: 100%; }
+  #mechanismusSvg line, #mechanismusSvg polyline, #mechanismusSvg polygon, #mechanismusSvg path { stroke: #172033; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; fill: none; transition: all .55s cubic-bezier(.4,0,.2,1); }
+  #mechanismusSvg text { fill: #172033; font-size: 18px; transition: all .55s cubic-bezier(.4,0,.2,1); }
+  #mechanismusSvg .doppelblau { stroke: #2563eb; stroke-width: 8; }
+  #mechanismusSvg .rot { fill: #b91c1c; stroke: #7f1d1d; }
+  #mechanismusSvg .blau { fill: #2563eb; stroke: #1d4ed8; }
+  #mechanismusSvg .ladung { fill: #2563eb; font-size: 24px; font-weight: 700; }
+  #mechanismusSvg .bewegung { stroke: #2563eb; stroke-dasharray: 9 7; animation: strom .7s linear infinite; }
+  #mechanismusSvg.aufblenden { animation: bildwechsel .55s cubic-bezier(.4,0,.2,1); }
+  #stufen { display: grid; gap: 7px; }
+  #stufen button { width: 100%; min-height: 42px; text-align: left; line-height: 1.15; }
+  #stufen button.aktiv { background: #2563eb; border-color: #2563eb; color: #fff; }
+  #beschreibung { min-height: 82px; margin: 10px 0 0; font-size: 13px; line-height: 1.48; color: #475569; }
+  #fortschritt { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin: 10px 0 4px; }
+  #fortschritt span { height: 4px; border-radius: 999px; background: #cbd5e1; transition: background .35s ease, transform .35s ease; }
+  #fortschritt span.aktiv { background: #2563eb; transform: scaleY(1.5); }
+  @keyframes strom { to { stroke-dashoffset: -18; } }
+  @keyframes bildwechsel { from { opacity: .15; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: none; } }
+  @media (max-width: 1050px) {
+    #inhalt { grid-template-columns: 180px minmax(470px, 1fr) 290px; }
+  }
+  @media (max-width: 850px) {
+    main { grid-template-rows: auto 1fr; }
+    header { flex-wrap: wrap; }
+    #inhalt { grid-template-columns: 1fr; }
+    #reaktionen { border-right: 0; border-bottom: 1px solid #dbe3ec; display: grid; grid-template-columns: repeat(4,1fr); }
+    #reaktionen h2 { grid-column: 1/-1; }
+    #reaktionen button { margin: 0; }
+    #info { border-left: 0; border-top: 1px solid #dbe3ec; }
+    #reaktionsSvg { min-height: 520px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Reaktionsmechanismen von Styrol</h1>
+    <div class="steuerung">
+      <button id="start">Ablauf abspielen</button>
+      <button id="zurueck" onclick="history.back()">Zurück</button>
+    </div>
+  </header>
+  <div id="inhalt">
+    <nav id="reaktionen">
+      <h2>Reaktionsarten</h2>
+      <button class="aktiv" data-id="hbr">HBr-Addition</button>
+      <button data-id="brom">Br₂-Addition</button>
+      <button data-id="hydrierung">H₂-Hydrierung</button>
+      <button data-id="polymerisation">Polymerisation</button>
+    </nav>
+    <section id="karte">
+      <svg id="reaktionsSvg" viewBox="0 0 1050 650" role="img" aria-label="Verzweigte Reaktionswege">
+        <defs>
+          <marker id="pfeil" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L9,3 z" fill="#86aee0"/>
+          </marker>
+        </defs>
+      </svg>
+    </section>
+    <aside id="info">
+      <span id="reaktionTyp">Elektrophile Addition</span>
+      <h2 id="titel">HBr-Addition</h2>
+      <div id="mechanismus">
+        <svg id="mechanismusSvg" viewBox="0 0 420 250" role="img" aria-label="Molekülmechanismus"></svg>
+      </div>
+      <div id="fortschritt"><span></span><span></span><span></span></div>
+      <div id="stufen"></div>
+      <p id="beschreibung"></p>
+    </aside>
+  </div>
+</main>
+<script>
+const svg = document.getElementById("reaktionsSvg");
+const mechanismusSvg = document.getElementById("mechanismusSvg");
+
+function benzolRing(x, y, scale = 1) {
+  return `<g transform="translate(${x} ${y}) scale(${scale})">
+    <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21"/>
+    <polygon points="0,-31 27,-15 27,15 0,31 -27,15 -27,-15" style="stroke-width:2"/>
+  </g>`;
+}
+
+const knoten = [
+  { id:"styrol", x:70, y:286, formel:"Styrol", name:"Alken" },
+  { id:"ps", x:70, y:95, formel:"Polystyrol", name:"PS" },
+  { id:"ethylbenzol", x:70, y:490, formel:"Ethylbenzol", name:"C₈H₁₀" },
+  { id:"dibromid", x:250, y:490, formel:"Dibromid", name:"1,2-Addition" },
+  { id:"nebenprodukt", x:430, y:255, formel:"2-Bromethylbenzol", name:"Nebenprodukt" },
+  { id:"hauptprodukt", x:430, y:405, formel:"1-Brom-1-phenylethan", name:"Hauptprodukt" },
+  { id:"phenylethanol", x:650, y:255, formel:"2-Phenylethanol", name:"Primärer Alkohol" },
+  { id:"aldehyd", x:870, y:135, formel:"Phenylacetaldehyd", name:"Aldehyd" },
+  { id:"saeure", x:650, y:135, formel:"Phenylessigsäure", name:"Carbonsäure" },
+  { id:"ester", x:430, y:135, formel:"Ethylphenylacetat", name:"Ester" },
+  { id:"keton", x:650, y:405, formel:"Acetophenon", name:"Keton" },
+  { id:"alkohol", x:870, y:405, formel:"1-Phenylethanol", name:"Sekundärer Alkohol" }
+];
+
+const kanten = [
+  { id:"polymerisation", von:"styrol", zu:"ps", d:"M120 286 C70 240 70 170 120 149", label:"Polymerisation", typ:"Polymerisation" },
+  { id:"hydrierung", von:"styrol", zu:"ethylbenzol", d:"M145 326 C145 410 145 458 145 490", label:"H₂, Pd (kat.)", typ:"Katalytische Hydrierung" },
+  { id:"brom", von:"styrol", zu:"dibromid", d:"M220 342 C230 408 250 458 250 490", label:"Br₂", typ:"Elektrophile Addition" },
+  { id:"hbrneben", von:"styrol", zu:"nebenprodukt", d:"M220 286 C300 280 360 260 430 255", label:"HBr · Nebenprodukt", typ:"Regioisomere Addition" },
+  { id:"hbr", von:"styrol", zu:"hauptprodukt", d:"M220 325 C300 350 350 395 430 405", label:"HBr · Hauptprodukt", typ:"Elektrophile Addition" },
+  { id:"subneben", von:"nebenprodukt", zu:"phenylethanol", d:"M580 255 C610 255 620 255 650 255", label:"NaOH, H₂O", typ:"Nucleophile Substitution" },
+  { id:"oxid1", von:"phenylethanol", zu:"aldehyd", d:"M800 255 C900 230 900 190 870 176", label:"Oxidation", typ:"Oxidation" },
+  { id:"oxid2", von:"aldehyd", zu:"saeure", d:"M870 135 C820 95 720 95 650 135", label:"Oxidation", typ:"Weiteroxidation" },
+  { id:"ester", von:"saeure", zu:"ester", d:"M650 135 C600 95 520 95 430 135", label:"EtOH, H₂SO₄", typ:"Veresterung" },
+  { id:"subhaupt", von:"hauptprodukt", zu:"keton", d:"M580 405 C610 405 620 405 650 405", label:"NaOH, H₂O", typ:"Substitution" },
+  { id:"kmno", von:"keton", zu:"alkohol", d:"M800 405 C825 405 842 405 870 405", label:"KMnO₄", typ:"Oxidation" }
+];
+
+kanten.forEach(kante => {
+  const sichtbar = document.createElementNS("http://www.w3.org/2000/svg","path");
+  sichtbar.setAttribute("d", kante.d);
+  sichtbar.setAttribute("class","kante");
+  sichtbar.setAttribute("marker-end","url(#pfeil)");
+  sichtbar.dataset.id = kante.id;
+  svg.appendChild(sichtbar);
+  const basis = document.createElementNS("http://www.w3.org/2000/svg","path");
+  basis.setAttribute("d", kante.d);
+  basis.setAttribute("class","kante-basis");
+  basis.dataset.id = kante.id;
+  basis.onclick = () => reaktionAuswaehlen(kante.id);
+  svg.appendChild(basis);
+  const label = document.createElementNS("http://www.w3.org/2000/svg","text");
+  label.setAttribute("class","kanten-label");
+  label.dataset.id = kante.id;
+  const pos = {
+    polymerisation:[150,220], hydrierung:[220,445], brom:[225,445],
+    hbrneben:[330,240], hbr:[330,370], subneben:[615,235],
+    oxid1:[860,220], oxid2:[760,90], ester:[540,90],
+    subhaupt:[615,385], kmno:[835,385]
+  }[kante.id];
+  label.setAttribute("x",pos[0]); label.setAttribute("y",pos[1]); label.textContent=kante.label;
+  svg.appendChild(label);
+});
+
+knoten.forEach(knotenDaten => {
+  const g = document.createElementNS("http://www.w3.org/2000/svg","g");
+  g.setAttribute("class","knoten");
+  g.dataset.id = knotenDaten.id;
+  g.innerHTML = `<rect x="${knotenDaten.x}" y="${knotenDaten.y}" width="150" height="82"></rect>
+    <text class="formel" x="${knotenDaten.x+75}" y="${knotenDaten.y+34}">${knotenDaten.formel}</text>
+    <text class="name" x="${knotenDaten.x+75}" y="${knotenDaten.y+59}">${knotenDaten.name}</text>`;
+  g.onclick = () => {
+    document.querySelectorAll(".knoten").forEach(el => el.classList.remove("aktiv"));
+    g.classList.add("aktiv");
+  };
+  svg.appendChild(g);
+});
+
+const mechanismen = {
+  hbr: {
+    titel:"HBr-Addition",
+    typ:"Elektrophile Addition",
+    stufen:[
+      { name:"1. Ausgangsstoffe", text:"Styrol und HBr nähern sich. Die Elektronen der π-Bindung können das positive Proton aufnehmen.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><line class="doppelblau" x1="205" y1="116" x2="270" y2="116"/><text x="278" y="133">CH₂</text><text x="340" y="125" class="blau">H</text><text x="373" y="125" class="rot">Br</text><line class="bewegung" x1="350" y1="125" x2="285" y2="125"/>` },
+      { name:"2. π-Bindung öffnet", text:"Das Proton verbindet sich mit dem äußeren CH₂-Kohlenstoff. Die Doppelbindung öffnet sich; am benzylicheckständigen Kohlenstoff entsteht das stabilere Carbenium-Ion.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₃</text><text x="198" y="57" class="blau">H</text><text x="198" y="190" class="ladung">C⁺</text><text x="345" y="125" class="rot">Br⁻</text><line class="bewegung" x1="340" y1="125" x2="220" y2="125"/>` },
+      { name:"3. Brom bindet", text:"Br⁻ greift das positive Kohlenstoffzentrum an. Es entsteht die neue C–Br-Bindung von 1-Brom-1-phenylethan.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₃</text><text x="198" y="57" class="rot">Br</text><line x1="205" y1="70" x2="205" y2="125"/><text x="145" y="205">CH(Br)–CH₃</text>` }
+    ]
+  },
+  brom: {
+    titel:"Br₂-Addition", typ:"Elektrophile Addition",
+    stufen:[
+      { name:"1. Br₂ nähert sich", text:"Die π-Bindung polarisiert das Brommolekül. Das bromreiche Ende nähert sich der Elektronenwolke.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line class="doppelblau" x1="205" y1="116" x2="270" y2="116"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₂</text><text x="330" y="125" class="rot">Brδ⁺—Brδ⁻</text><line class="bewegung" x1="350" y1="125" x2="280" y2="125"/>` },
+      { name:"2. Bromonium-Ion", text:"Die Doppelbindung öffnet sich. Ein zyklisches Bromonium-Ion entsteht, während Br⁻ freigesetzt wird.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₂</text><text x="202" y="55" class="rot">Br⁺</text><text x="335" y="125" class="rot">Br⁻</text>` },
+      { name:"3. Dibromid", text:"Br⁻ öffnet das Bromonium-Ion von der Rückseite. Beide Doppelbindungs-Kohlenstoffe tragen Brom.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="198" y="55" class="rot">Br</text><text x="278" y="133" class="rot">CH₂Br</text>` }
+    ]
+  },
+  hydrierung: {
+    titel:"H₂-Hydrierung", typ:"Katalytische Reduktion",
+    stufen:[
+      { name:"1. H₂ am Katalysator", text:"Wasserstoff und Styrol lagern sich an der Palladiumoberfläche an.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line class="doppelblau" x1="205" y1="116" x2="270" y2="116"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₂</text><text x="330" y="125" class="blau">H₂ + Pd</text>` },
+      { name:"2. Doppelbindung öffnet", text:"Die π-Bindung wird durch gebundenen Wasserstoff schrittweise abgesättigt.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₂</text><text x="198" y="55" class="blau">H</text><line class="bewegung" x1="220" y1="68" x2="265" y2="116"/>` },
+      { name:"3. Ethylbenzol", text:"Die Doppelbindung ist zur Einfachbindung geworden. Aus Styrol entsteht Ethylbenzol.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₃</text>` }
+    ]
+  },
+  polymerisation: {
+    titel:"Radikalische Polymerisation", typ:"Kettenreaktion",
+    stufen:[
+      { name:"1. Styrol-Monomer", text:"Mehrere Styrol-Moleküle besitzen jeweils eine reaktive Vinyl-Doppelbindung.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line class="doppelblau" x1="205" y1="116" x2="270" y2="116"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₂</text>` },
+      { name:"2. Radikal greift an", text:"Ein Initiator-Radikal öffnet die Doppelbindung und erzeugt ein neues Radikal am Monomer.", bild:`${benzolRing(92,125)}<line x1="128" y1="125" x2="205" y2="125"/><line x1="205" y1="125" x2="270" y2="125"/><text x="278" y="133">CH₂•</text><text x="335" y="125" class="ladung">R•</text><line class="bewegung" x1="330" y1="125" x2="288" y2="125"/>` },
+      { name:"3. Polystyrol-Kette", text:"Weitere Styrol-Moleküle lagern sich an. Es entsteht eine lange Polystyrol-Kette.", bild:`<text x="55" y="125" font-size="24">[ –CH(</text>${benzolRing(160,125,.55)}<text x="215" y="125" font-size="24">)–CH₂– ]n</text>` }
+    ]
+  }
+};
+
+let aktiveReaktion = "hbr";
+let aktiveStufe = 0;
+let timer = null;
+
+function anzeigen() {
+  const daten = mechanismen[aktiveReaktion];
+  document.getElementById("titel").textContent = daten.titel;
+  document.getElementById("reaktionTyp").textContent = daten.typ;
+  const stufe = daten.stufen[aktiveStufe];
+  document.getElementById("stufen").innerHTML = daten.stufen.map((s,i) =>
+    `<button class="${i===aktiveStufe?"aktiv":""}" data-index="${i}">${s.name}</button>`
+  ).join("");
+  document.querySelectorAll("#stufen button").forEach(button =>
+    button.onclick = () => { pauseAblauf(); aktiveStufe=Number(button.dataset.index); anzeigen(); }
+  );
+  const dots = document.querySelectorAll("#fortschritt span");
+  dots.forEach((dot,i) => dot.classList.toggle("aktiv", i===aktiveStufe));
+  mechanismusSvg.classList.remove("aufblenden");
+  void mechanismusSvg.getBoundingClientRect();
+  mechanismusSvg.innerHTML = stufe.bild;
+  mechanismusSvg.classList.add("aufblenden");
+  document.getElementById("beschreibung").textContent = stufe.text;
+  document.querySelectorAll(".kante").forEach(el => el.classList.toggle("aktiv", el.dataset.id===aktiveReaktion));
+  document.querySelectorAll(".knoten").forEach(el => el.classList.remove("aktiv"));
+  const ziel = aktiveReaktion==="hbr"?"hauptprodukt":aktiveReaktion==="brom"?"dibromid":aktiveReaktion==="hydrierung"?"ethylbenzol":"ps";
+  const zielNode = document.querySelector(`.knoten[data-id="${ziel}"]`);
+  if (zielNode) zielNode.classList.add("aktiv");
+}
+
+function reaktionAuswaehlen(id) {
+  if (mechanismen[id]) {
+    aktiveReaktion=id; aktiveStufe=0;
+    document.querySelectorAll("#reaktionen button").forEach(b => b.classList.toggle("aktiv",b.dataset.id===id));
+    anzeigen();
+  }
+}
+
+document.querySelectorAll("#reaktionen button").forEach(button =>
+  button.onclick = () => reaktionAuswaehlen(button.dataset.id)
+);
+
+function pauseAblauf() {
+  if (timer) {
+    clearInterval(timer);
+    timer=null;
+  }
+  document.getElementById("start").textContent="Ablauf abspielen";
+  document.getElementById("start").classList.remove("aktiv");
+}
+
+document.getElementById("start").onclick = e => {
+  if (timer) { pauseAblauf(); return; }
+  aktiveStufe=0;
+  anzeigen();
+  e.target.textContent="Ablauf stoppen";
+  e.target.classList.add("aktiv");
+  timer=setInterval(() => {
+    const anzahl=mechanismen[aktiveReaktion].stufen.length;
+    aktiveStufe++;
+    if (aktiveStufe>=anzahl) { pauseAblauf(); aktiveStufe=anzahl-1; anzeigen(); return; }
+    anzeigen();
+  }, 1800);
+};
+
+anzeigen();
+</script>
+</body>
+</html>

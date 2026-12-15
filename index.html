@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>LMU Auslandssemester – Weltkugel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- MapLibre: freie Kartenbibliothek, wird aus dem Internet geladen -->
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<!-- Deine Daten (Rohstoffe, Konfliktzonen ...) stehen in ebenen.js -->
+<script src="ebenen.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; font-family: -apple-system, Helvetica, Arial, sans-serif; }
+  #karte { position: absolute; inset: 0; }
+  #panel {
+    position: absolute; top: 12px; left: 12px; z-index: 2;
+    background: rgba(20, 22, 28, 0.90); color: #eee; padding: 14px;
+    border-radius: 12px; width: 290px; max-height: calc(100vh - 24px); overflow-y: auto;
+    font-size: 14px;
+    backdrop-filter: blur(6px);
+    transition: transform .28s ease, opacity .2s ease;
+  }
+  #panel.eingeklappt {
+    transform: translateX(calc(-100% - 24px));
+    opacity: 0;
+    pointer-events: none;
+  }
+  #panelUmschalter {
+    position: absolute; top: 12px; left: 320px; z-index: 3;
+    width: 42px; height: 42px; border: 0; border-radius: 10px;
+    background: rgba(20, 22, 28, .92); color: #fff;
+    font-size: 20px; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
+    transition: left .28s ease, background .2s ease;
+  }
+  #panelUmschalter:hover { background: #3d7bd9; }
+  #panelUmschalter.eingeklappt { left: 12px; }
+  #panelUmschalter span { display: inline-block; transition: transform .28s ease; }
+  #panelUmschalter span { transform: rotate(180deg); }
+  #panelUmschalter.eingeklappt span { transform: rotate(0deg); }
+  #panel h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+  #panel .untertitel { margin: 0 0 12px; color: #bfc8d6; line-height: 1.45; }
+  #panel h3 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #9aa; }
+  #panel label { display: flex; align-items: center; gap: 8px; margin: 4px 0; cursor: pointer; }
+  .punkt { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .knopfreihe { display: flex; gap: 6px; }
+  .knopfreihe button {
+    flex: 1; background: #333a44; color: #eee; border: 0; border-radius: 6px;
+    padding: 6px 8px; cursor: pointer; font-size: 13px;
+  }
+  .knopfreihe button.aktiv { background: #3d7bd9; }
+  #entscheidungsHilfen { display: grid; gap: 7px; margin: 12px 0 2px; }
+  #entscheidungsHilfen button {
+    border: 0; border-radius: 7px; padding: 9px 10px; background: #3d7bd9;
+    color: #fff; font-weight: 600; cursor: pointer;
+  }
+  #entscheidungsHilfen button.secondary { background: #333a44; font-weight: 500; }
+  #zufallsErgebnis { min-height: 18px; color: #ffd166; font-size: 12px; line-height: 1.35; }
+  #hinweis {
+    margin-top: 12px; padding: 9px; border-left: 3px solid #f59e0b;
+    background: rgba(245, 158, 11, .12); color: #e8edf4; font-size: 12px; line-height: 1.45;
+  }
+  #quelle { display: block; margin-top: 10px; color: #9eb8e8; font-size: 11px; line-height: 1.35; }
+  #quelle a { color: inherit; }
+  .maplibregl-popup-content { font-size: 13px; line-height: 1.45; min-width: 230px; }
+  .popup-meta { display: grid; grid-template-columns: 72px 1fr; gap: 3px 8px; margin: 8px 0; }
+  .popup-meta dt { color: #64748b; font-weight: 600; }
+  .popup-meta dd { margin: 0; }
+  .popup-link { display: inline-block; margin-top: 7px; font-weight: 600; }
+  @media (max-width: 600px) {
+    #panel { top: 8px; left: 8px; width: calc(100% - 16px); max-height: 44vh; }
+    #panelUmschalter { top: 8px; left: calc(100% - 50px); }
+    #panelUmschalter.eingeklappt { left: 8px; }
+  }
+</style>
+</head>
+<body>
+<div id="karte"></div>
+
+<button id="panelUmschalter" class="eingeklappt" type="button" aria-controls="panel" aria-expanded="false" aria-label="Menü öffnen">
+  <span aria-hidden="true">‹</span>
+</button>
+
+<div id="panel" class="eingeklappt">
+  <h2>🌍 Wohin fürs Auslandssemester?</h2>
+  <p class="untertitel">LMU-Partneruniversitäten für dein Hauptfach Politikwissenschaft – mit einem Blick auf dein Nebenfach Jura.</p>
+  <div class="knopfreihe">
+    <button id="btnKarte" class="aktiv">Karte</button>
+    <button id="btnSatellit">Satellit</button>
+  </div>
+  <h3>Ebenen</h3>
+  <div id="ebenenListe"></div>
+  <div id="entscheidungsHilfen">
+    <button id="zufallsZiel">🎲 Überrasche mich</button>
+    <button id="langsamDrehen" class="secondary">🌐 Langsam drehen</button>
+  </div>
+  <div id="zufallsErgebnis" aria-live="polite"></div>
+  <div id="hinweis">
+    <b>Wichtig:</b> Die Partnerliste ist für Politikwissenschaften. Für Jura als Nebenfach musst du vor jeder Bewerbung prüfen, ob passende Kurse angeboten werden und ob sie anerkannt werden.
+  </div>
+  <a id="quelle" href="https://www.gsi.lmu.de/de/studium/studium-international/uebersicht-partneruniversitaeten.html" target="_blank" rel="noopener noreferrer">
+    Quelle: GSI LMU, Partnerliste · Stand 15.12.2026
+  </a>
+</div>
+
+<script>
+// ---------- Kartenstile ----------
+const STIL_KARTE = "https://tiles.openfreemap.org/styles/liberty";
+const STIL_SATELLIT = {
+  version: 8,
+  sources: {
+    sat: {
+      type: "raster",
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      tileSize: 256, maxzoom: 19,
+      attribution: "Satellitenbilder © Esri, Maxar, Earthstar Geographics"
+    }
+  },
+  layers: [{ id: "sat", type: "raster", source: "sat" }]
+};
+
+// ---------- Karte erzeugen ----------
+const map = new maplibregl.Map({
+  container: "karte",
+  style: STIL_KARTE,
+  center: [12, 52],
+  zoom: 2.5
+});
+
+const panel = document.getElementById("panel");
+const panelUmschalter = document.getElementById("panelUmschalter");
+panelUmschalter.onclick = () => {
+  const eingeklappt = panel.classList.toggle("eingeklappt");
+  panelUmschalter.classList.toggle("eingeklappt", eingeklappt);
+  panelUmschalter.setAttribute("aria-expanded", String(!eingeklappt));
+  panelUmschalter.setAttribute("aria-label", eingeklappt ? "Menü öffnen" : "Menü einklappen");
+};
+
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+
+const MUENCHEN = { name: "München", lon: 11.58, lat: 48.14 };
+
+let flugzeugLauf = 0;
+let flugzeugAktiv = false;
+
+function flugzeugStoppen() {
+  flugzeugLauf++;
+  flugzeugAktiv = false;
+  if (map.getSource("flugrouten")) {
+    map.getSource("flugrouten").setData({
+      type: "FeatureCollection",
+      features: []
+    });
+  }
+  if (map.getSource("flugzeuge")) {
+    map.getSource("flugzeuge").setData({
+      type: "FeatureCollection",
+      features: []
+    });
+  }
+}
+
+function zwischenpunkt(start, ziel, fortschritt) {
+  const differenz = ((ziel - start + 540) % 360) - 180;
+  return start + differenz * fortschritt;
+}
+
+function flugroutenZeichnen() {
+  if (map.getSource("flugrouten") && map.getSource("flugzeuge")) return;
+  map.addSource("flugrouten", {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] }
+  });
+  map.addLayer({
+    id: "flugrouten-linie",
+    type: "line",
+    source: "flugrouten",
+    paint: {
+      "line-color": "#dbeafe",
+      "line-width": 2,
+      "line-dasharray": [2, 2],
+      "line-opacity": 0.85
+    }
+  });
+  map.addSource("flugzeuge", {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] }
+  });
+  map.addLayer({
+    id: "flugzeuge-symbol",
+    type: "symbol",
+    source: "flugzeuge",
+    layout: {
+      "icon-image": "flugzeug",
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 1, 0.12, 8, 0.3],
+      "icon-rotate": ["get", "richtung"],
+      "icon-rotation-alignment": "viewport",
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true
+    },
+    paint: {}
+  });
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <g stroke="#102f4c" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 43 21 41 37 26 50 20 59 22 62 28 50 31 42 33 37 39 23 42Z"
+        fill="#e43b25" stroke-width="1.5"/>
+      <path d="M7 43 23 42 41 35 56 34 62 37 62 40 43 41 25 45 8 46Z"
+        fill="#bd261d" stroke-width="1.5"/>
+      <path d="M18 41 18 22 22 14 27 13 30 19 33 29 39 34 29 39Z"
+        fill="#50b4df" stroke-width="1.5"/>
+      <path d="M22 14 27 13 30 19 34 31 29 30 25 25Z"
+        fill="#ed4b31" stroke-width="1.2"/>
+      <path d="M38 35 43 23 50 18 58 21 61 27 50 29Z"
+        fill="#d83222" stroke-width="1.5"/>
+      <path d="M48 20 57 20 60 24 48 24Z"
+        fill="#173f59" stroke-width="1.2"/>
+      <path d="M48 20 57 20 60 24 48 24Z"
+        fill="#3e91b9" stroke-width=".8"/>
+      <path d="M51 31 58 31 62 34 62 38 56 38 52 36Z"
+        fill="#50b4df" stroke-width="1.3"/>
+      <g fill="#4bb8df" stroke-width="1">
+        <ellipse cx="24" cy="35" rx="1.7" ry="3"/>
+        <ellipse cx="29" cy="33" rx="1.7" ry="3"/>
+        <ellipse cx="34" cy="31" rx="1.7" ry="3"/>
+        <ellipse cx="39" cy="29" rx="1.7" ry="3"/>
+        <ellipse cx="44" cy="27" rx="1.7" ry="3"/>
+      </g>
+      <path d="M18 45 18 52 23 52 24 46M45 42 45 51 50 51 50 42"
+        fill="#2d6f92" stroke-width="1.5"/>
+      <g fill="#173f59" stroke-width="1.2">
+        <circle cx="20" cy="53" r="3"/>
+        <circle cx="24" cy="53" r="3"/>
+        <circle cx="47" cy="52" r="3"/>
+        <circle cx="51" cy="52" r="3"/>
+      </g>
+      <g fill="#39b3df" stroke-width="1">
+        <circle cx="20" cy="53" r="1"/>
+        <circle cx="24" cy="53" r="1"/>
+        <circle cx="47" cy="52" r="1"/>
+        <circle cx="51" cy="52" r="1"/>
+      </g>
+      <path d="M24 42 33 42 39 38" fill="none" stroke="#ef6046" stroke-width="1"/>
+    </g>
+  </svg>`;
+  const bild = new Image();
+  bild.onload = () => {
+    if (!map.hasImage("flugzeug")) map.addImage("flugzeug", bild);
+  };
+  bild.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+function blauePartnerAnfliegen() {
+  const blaueEbene = EBENEN[0];
+  if (!blaueEbene || !blaueEbene.punkte.length) return;
+  flugzeugStoppen();
+  const laufId = ++flugzeugLauf;
+  flugzeugAktiv = true;
+  flugroutenZeichnen();
+  map.flyTo({ center: [12, 52], zoom: 2.5, duration: 900 });
+
+  const startZeit = performance.now();
+  const dauer = 7000;
+  function frame(zeit) {
+    if (laufId !== flugzeugLauf || !flugzeugAktiv) return;
+    const fortschritt = Math.min((zeit - startZeit) / dauer, 1);
+    const eased = fortschritt ** 3 * (fortschritt * (fortschritt * 6 - 15) + 10);
+    const flugzeugFeatures = blaueEbene.punkte.map((ziel, index) => {
+      const lon = zwischenpunkt(MUENCHEN.lon, ziel.lon, eased);
+      const lat = MUENCHEN.lat + (ziel.lat - MUENCHEN.lat) * eased;
+      const position = map.project([lon, lat]);
+      const naechstePosition = map.project([
+        zwischenpunkt(MUENCHEN.lon, ziel.lon, Math.min(eased + 0.01, 1)),
+        MUENCHEN.lat + (ziel.lat - MUENCHEN.lat) * Math.min(eased + 0.01, 1)
+      ]);
+      const richtung = Math.atan2(
+        naechstePosition.y - position.y,
+        naechstePosition.x - position.x
+      ) * 180 / Math.PI;
+      return {
+        type: "Feature",
+        properties: { id: index, richtung },
+        geometry: { type: "Point", coordinates: [lon, lat] }
+      };
+    });
+    const routen = blaueEbene.punkte.map((ziel, index) => {
+      const lon = zwischenpunkt(MUENCHEN.lon, ziel.lon, eased);
+      const lat = MUENCHEN.lat + (ziel.lat - MUENCHEN.lat) * eased;
+      return {
+        type: "Feature",
+        properties: { id: index },
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [MUENCHEN.lon, MUENCHEN.lat],
+            [lon, lat]
+          ]
+        }
+      };
+    });
+    map.getSource("flugzeuge").setData({
+      type: "FeatureCollection",
+      features: flugzeugFeatures
+    });
+    map.getSource("flugrouten").setData({
+      type: "FeatureCollection",
+      features: routen
+    });
+    if (fortschritt < 1) {
+      requestAnimationFrame(frame);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+let animationBeimLadenGestartet = false;
+
+// Wird jedes Mal ausgeführt, wenn ein Kartenstil fertig geladen ist
+map.on("style.load", () => {
+  map.setProjection({ type: "globe" });   // Kugel statt flacher Karte
+  try {
+    map.setSky({                          // Atmosphären-Leuchten um die Kugel
+      "sky-color": "#000000",
+      "horizon-color": "#88aaff",
+      "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0]
+    });
+  } catch (e) { /* ältere Versionen ohne Atmosphäre */ }
+  laendergrenzenZeichnen();
+  muenchenZeichnen();
+  flugroutenZeichnen();
+  ebenenZeichnen();
+  if (!animationBeimLadenGestartet) {
+    animationBeimLadenGestartet = true;
+    blauePartnerAnfliegen();
+  }
+});
+
+// ---------- Stil umschalten ----------
+function stilWechseln(stil, aktiverKnopf) {
+  flugzeugStoppen();
+  map.setStyle(stil, { diff: false });
+  document.querySelectorAll(".knopfreihe button").forEach(b => b.classList.remove("aktiv"));
+  aktiverKnopf.classList.add("aktiv");
+}
+document.getElementById("btnKarte").onclick = e => stilWechseln(STIL_KARTE, e.target);
+document.getElementById("btnSatellit").onclick = e => stilWechseln(STIL_SATELLIT, e.target);
+
+// ---------- Ländergrenzen in beiden Kartenstilen ----------
+function laendergrenzenZeichnen() {
+  map.addSource("laendergrenzen", {
+    type: "geojson",
+    data: "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_boundary_lines_land.geojson",
+    attribution: "Ländergrenzen: Natural Earth"
+  });
+  map.addLayer({
+    id: "laendergrenzen-kontur",
+    type: "line",
+    source: "laendergrenzen",
+    paint: {
+      "line-color": "rgba(0, 0, 0, 0.75)",
+      "line-width": 2
+    }
+  });
+  map.addLayer({
+    id: "laendergrenzen-linie",
+    type: "line",
+    source: "laendergrenzen",
+    paint: {
+      "line-color": "rgba(255, 255, 255, 0.8)",
+      "line-width": 0.8
+    }
+  });
+}
+
+function muenchenZeichnen() {
+  map.addSource("muenchen", {
+    type: "geojson",
+    data: {
+      type: "Feature",
+      properties: {
+        name: "München",
+        ort: "Startpunkt",
+        info: "Von hier beginnt die Flugroute zu den blauen Erasmus+-Partneruniversitäten."
+      },
+      geometry: { type: "Point", coordinates: [MUENCHEN.lon, MUENCHEN.lat] }
+    }
+  });
+  map.addLayer({
+    id: "muenchen-punkt",
+    type: "circle",
+    source: "muenchen",
+    paint: {
+      "circle-color": "#ef4444",
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 4, 8, 10],
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 1.5
+    }
+  });
+  map.addLayer({
+    id: "muenchen-beschriftung",
+    type: "symbol",
+    source: "muenchen",
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": 12,
+      "text-offset": [0, 1.2],
+      "text-anchor": "top"
+    },
+    paint: {
+      "text-color": "#fff",
+      "text-halo-color": "#111827",
+      "text-halo-width": 1.5
+    }
+  });
+}
+
+// ---------- Ebenen aus ebenen.js zeichnen ----------
+function ebenenZeichnen() {
+  EBENEN.forEach((ebene, i) => {
+    const id = "ebene" + i;
+    const sichtbar = ebene.sichtbar === false ? "none" : "visible";
+
+    // Gebiete (Flächen)
+    const gebiete = (ebene.gebiete || []).map(g => ({
+      type: "Feature",
+      properties: { name: g.name, info: g.info || "" },
+      geometry: { type: "Polygon", coordinates: [[...g.umriss, g.umriss[0]]] }
+    }));
+    map.addSource(id + "-gebiete", { type: "geojson", data: { type: "FeatureCollection", features: gebiete } });
+    map.addLayer({ id: id + "-flaeche", type: "fill", source: id + "-gebiete",
+      layout: { visibility: sichtbar },
+      paint: { "fill-color": ebene.farbe, "fill-opacity": 0.35 } });
+    map.addLayer({ id: id + "-rand", type: "line", source: id + "-gebiete",
+      layout: { visibility: sichtbar },
+      paint: { "line-color": ebene.farbe, "line-width": 2 } });
+
+    // Punkte
+    const punkte = (ebene.punkte || []).map(p => ({
+      type: "Feature",
+      properties: {
+        name: p.name,
+        ort: p.ort || "",
+        info: p.info || "",
+        sprache: p.sprache || "",
+        niveau: p.niveau || "",
+        kontingent: p.kontingent || "",
+        url: p.url || "",
+        source: ebene.quelle || ""
+      },
+      geometry: { type: "Point", coordinates: [p.lon, p.lat] }
+    }));
+    map.addSource(id + "-punkte", { type: "geojson", data: { type: "FeatureCollection", features: punkte } });
+    map.addLayer({ id: id + "-punkte", type: "circle", source: id + "-punkte",
+      layout: { visibility: sichtbar },
+      paint: {
+        "circle-color": ebene.farbe,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 4, 8, 10],
+        "circle-stroke-color": "#fff", "circle-stroke-width": 1.5
+      } });
+  });
+}
+
+const htmlEscapen = text => String(text).replace(/[&<>"']/g, zeichen => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[zeichen]);
+
+function popupInhalt(p) {
+  const meta = [
+    p.ort ? ["Ort", p.ort] : null,
+    p.sprache ? ["Sprache", p.sprache] : null,
+    p.niveau ? ["Niveau", p.niveau] : null,
+    p.kontingent ? ["Kontingent", p.kontingent] : null
+  ].filter(Boolean);
+  const metaHtml = meta.length
+    ? `<dl class="popup-meta">${meta.map(([label, value]) =>
+        `<dt>${htmlEscapen(label)}</dt><dd>${htmlEscapen(value)}</dd>`).join("")}</dl>`
+    : "";
+  const link = p.url
+    ? `<a class="popup-link" href="${htmlEscapen(p.url)}" target="_blank" rel="noopener noreferrer">Zur Universität →</a>`
+    : "";
+  return `<b>${htmlEscapen(p.name)}</b>${metaHtml}${p.info ? "<br>" + htmlEscapen(p.info) : ""}${link ? "<br>" + link : ""}`;
+}
+
+// Klick auf Punkt oder Gebiet -> Infofenster
+function popupZeigen(e) {
+  document.querySelectorAll(".maplibregl-popup").forEach(popup => popup.remove());
+  const layerIds = [
+    "muenchen-punkt",
+    ...EBENEN.flatMap((_, i) => ["-punkte", "-flaeche"].map(teil => "ebene" + i + teil))
+  ];
+  const features = map.queryRenderedFeatures(e.point, { layers: layerIds });
+  const eindeutigeFeatures = [...new Map(features.map(feature => [
+    feature.layer.id + ":" + feature.properties.name,
+    feature
+  ])).values()];
+  if (!eindeutigeFeatures.length) return;
+  const inhalte = eindeutigeFeatures.map(feature => popupInhalt(feature.properties));
+  new maplibregl.Popup()
+    .setLngLat(e.lngLat)
+    .setHTML(inhalte.join("<hr>"))
+    .addTo(map);
+}
+EBENEN.forEach((_, i) => {
+  ["-punkte", "-flaeche"].forEach(teil => {
+    const layerId = "ebene" + i + teil;
+    map.on("mouseenter", layerId, () => map.getCanvas().style.cursor = "pointer");
+    map.on("mouseleave", layerId, () => map.getCanvas().style.cursor = "");
+  });
+});
+["muenchen-punkt"].forEach(layerId => {
+  map.on("mouseenter", layerId, () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", layerId, () => map.getCanvas().style.cursor = "");
+});
+map.on("click", popupZeigen);
+
+// Zufälliges Ziel aus den aktuell sichtbaren Ebenen
+document.getElementById("zufallsZiel").onclick = () => {
+  const auswahl = EBENEN.flatMap((ebene, i) =>
+    ebene.sichtbar === false ? [] : (ebene.punkte || []).map(punkt => ({ ...punkt, ebenenIndex: i }))
+  );
+  if (!auswahl.length) {
+    document.getElementById("zufallsErgebnis").textContent = "Aktiviere zuerst eine Ebene.";
+    return;
+  }
+  const punkt = auswahl[Math.floor(Math.random() * auswahl.length)];
+  document.getElementById("zufallsErgebnis").textContent =
+    `${punkt.name} · ${punkt.ort}`;
+  map.flyTo({ center: [punkt.lon, punkt.lat], zoom: 4.5, duration: 1800 });
+  setTimeout(() => {
+    const properties = {
+      name: punkt.name, ort: punkt.ort, info: punkt.info,
+      sprache: punkt.sprache, niveau: punkt.niveau,
+      kontingent: punkt.kontingent, url: punkt.url
+    };
+    new maplibregl.Popup()
+      .setLngLat([punkt.lon, punkt.lat])
+      .setHTML(popupInhalt(properties))
+      .addTo(map);
+  }, 1900);
+};
+
+// Langsames Drehen, das bei einer Nutzerinteraktion stoppt
+let dreht = false;
+let letzteZeit = 0;
+function drehen(zeit) {
+  if (!dreht) return;
+  if (letzteZeit) {
+    const center = map.getCenter();
+    center.lng += (zeit - letzteZeit) * 0.00045;
+    map.setCenter(center, { duration: 0 });
+  }
+  letzteZeit = zeit;
+  requestAnimationFrame(drehen);
+}
+document.getElementById("langsamDrehen").onclick = e => {
+  dreht = !dreht;
+  e.target.classList.toggle("aktiv", dreht);
+  e.target.textContent = dreht ? "⏸ Drehen stoppen" : "🌐 Langsam drehen";
+  letzteZeit = 0;
+  if (dreht) requestAnimationFrame(drehen);
+};
+["mousedown", "touchstart", "wheel"].forEach(eventName =>
+  map.on(eventName, () => {
+    if (!dreht) return;
+    dreht = false;
+    document.getElementById("langsamDrehen").classList.remove("aktiv");
+    document.getElementById("langsamDrehen").textContent = "🌐 Langsam drehen";
+  })
+);
+
+// Häkchen im Panel zum Ein-/Ausblenden
+const liste = document.getElementById("ebenenListe");
+EBENEN.forEach((ebene, i) => {
+  const label = document.createElement("label");
+  label.innerHTML = `<input type="checkbox" ${ebene.sichtbar === false ? "" : "checked"}>
+                     <span class="punkt" style="background:${ebene.farbe}"></span> ${ebene.name}`;
+  label.querySelector("input").onchange = e => {
+    ebene.sichtbar = e.target.checked;
+    ["-punkte", "-flaeche", "-rand"].forEach(teil =>
+      map.setLayoutProperty("ebene" + i + teil, "visibility", e.target.checked ? "visible" : "none"));
+    if (i === 0 && e.target.checked) {
+      blauePartnerAnfliegen();
+    } else if (i === 0) {
+      flugzeugStoppen();
+    }
+  };
+  liste.appendChild(label);
+});
+
+/*
+// Die Reaktionsvisualisierung liegt vollständig in reaktionen.html.
+const reaktionen = {
+  knoten: [
+    { id: "styrol", x: 55, y: 300, formula: "Styrol", name: "Alken", typ: "Ausgangsstoff", info: "Styrol ist das Ausgangsalken: eine Vinylgruppe ist direkt mit einem Benzolring verbunden." },
+    { id: "ps", x: 55, y: 120, formula: "Polystyrol", name: "PS", typ: "Polymerisation", info: "Mehrere Styrol-Moleküle reagieren zu einer langen Polymerkette." },
+    { id: "ethylbenzol", x: 55, y: 500, formula: "Ethylbenzol", name: "C₈H₁₀", typ: "Katalytische Hydrierung", info: "Mit H₂ und einem Palladiumkatalysator wird die Doppelbindung abgesättigt." },
+    { id: "dibromid", x: 250, y: 500, formula: "Dibromid", name: "1,2-Addition", typ: "Addition", info: "Brom addiert sich an beide Kohlenstoffatome der Doppelbindung." },
+    { id: "hauptprodukt", x: 430, y: 420, formula: "1-Brom-1-phenylethan", name: "Hauptprodukt", typ: "Markownikow-Addition", info: "Beim Angriff von HBr bildet sich bevorzugt das stabilere, benzylicheckständige Kation und damit das Hauptprodukt." },
+    { id: "nebenprodukt", x: 430, y: 270, formula: "2-Bromethylbenzol", name: "Nebenprodukt", typ: "Anti-Markownikow-Nebenprodukt", info: "Die Addition kann auch in der Gegenrichtung erfolgen; dieses Produkt entsteht weniger bevorzugt." },
+    { id: "keton", x: 650, y: 420, formula: "Acetophenon", name: "Keton", typ: "Substitution / Oxidation", info: "Nach der Substitution kann das Zwischenprodukt zum Keton weiteroxidiert werden." },
+    { id: "sekundaeral", x: 860, y: 420, formula: "1-Phenylethanol", name: "Sekundärer Alkohol", typ: "KMnO₄-Reaktion", info: "Oxidationsmittel führen zu einem benzylischen sekundären Alkohol bzw. weiter zu einem entsprechenden Oxidationsprodukt." },
+    { id: "phenylethanol", x: 650, y: 270, formula: "2-Phenylethanol", name: "Primärer Alkohol", typ: "Nucleophile Substitution", info: "Das Brom wird durch eine Hydroxygruppe ersetzt." },
+    { id: "aldehyd", x: 860, y: 150, formula: "Phenylacetaldehyd", name: "Aldehyd", typ: "Oxidation", info: "Der primäre Alkohol wird zunächst zum Aldehyd oxidiert." },
+    { id: "saeure", x: 650, y: 150, formula: "Phenylessigsäure", name: "Carbonsäure", typ: "Weiteroxidation", info: "Bei stärkerer Oxidation wird der Aldehyd zur Carbonsäure oxidiert." },
+    { id: "ester", x: 430, y: 150, formula: "Ethylphenylacetat", name: "Ester", typ: "Veresterung", info: "Mit Ethanol und katalytischer Schwefelsäure entsteht der Ester." }
+  ],
+  kanten: [
+    { id: "poly", from: "styrol", to: "ps", path: "M 55 300 C 25 250 25 190 55 174", label: "Polymerisation", typ: "Polymerisation", info: "Initiierte Radikale oder Ionen verbinden viele Styrol-Moleküle zu Polystyrol." },
+    { id: "hydr", from: "styrol", to: "ethylbenzol", path: "M 130 355 C 130 420 130 470 130 500", label: "H₂, Pd (kat.)", typ: "Hydrierung", info: "Wasserstoff addiert sich katalytisch an die Doppelbindung." },
+    { id: "brom2", from: "styrol", to: "dibromid", path: "M 175 355 C 230 430 225 500 250 500", label: "Br₂", typ: "Halogenaddition", info: "Br₂ addiert sich elektrophil und bildet ein vicinales Dibromid." },
+    { id: "hbrhaupt", from: "styrol", to: "hauptprodukt", path: "M 175 340 C 300 390 360 420 430 420", label: "HBr · Hauptprodukt", typ: "Markownikow-Addition", info: "Das Bromatom wird bevorzugt am benzylicheckständigen Kohlenstoff gebunden." },
+    { id: "hbrneben", from: "styrol", to: "nebenprodukt", path: "M 175 310 C 285 290 350 270 430 270", label: "HBr · Nebenprodukt", typ: "Regioisomere Bildung", info: "Das weniger stabilisierte Zwischenprodukt führt zum Nebenprodukt." },
+    { id: "subneben", from: "nebenprodukt", to: "phenylethanol", path: "M 580 270 C 610 270 620 270 650 270", label: "NaOH, H₂O", typ: "Nucleophile Substitution", info: "Hydroxid ersetzt Brom und bildet 2-Phenylethanol." },
+    { id: "oxidalk", from: "phenylethanol", to: "aldehyd", path: "M 800 270 C 870 240 860 210 860 190", label: "Oxidation", typ: "Oxidation", info: "Der primäre Alkohol wird zum Aldehyd oxidiert." },
+    { id: "oxidald", from: "aldehyd", to: "saeure", path: "M 860 150 C 820 100 740 100 650 150", label: "Oxidation", typ: "Weiteroxidation", info: "Der Aldehyd wird zur Carbonsäure oxidiert." },
+    { id: "ester", from: "saeure", to: "ester", path: "M 650 150 C 610 110 520 110 430 150", label: "EtOH, H₂SO₄ (kat.)", typ: "Veresterung", info: "Unter saurer Katalyse reagiert Ethanol mit der Carbonsäure zum Ester." },
+    { id: "subhaupt", from: "hauptprodukt", to: "keton", path: "M 580 420 C 610 420 620 420 650 420", label: "NaOH, H₂O", typ: "Substitution", info: "Das Bromatom wird ersetzt; danach ist eine Oxidation zum Keton möglich." },
+    { id: "kmno", from: "keton", to: "sekundaeral", path: "M 800 420 C 830 420 840 420 860 420", label: "KMnO₄", typ: "Oxidation", info: "Das oxidierbare Kohlenstoffzentrum reagiert mit dem Oxidationsmittel weiter." }
+  ]
+};
+
+const svg = document.getElementById("reaktionsSvg");
+const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+defs.innerHTML = `<marker id="pfeil" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#7ba8df"/></marker>`;
+svg.appendChild(defs);
+
+reaktionen.kanten.forEach(kante => {
+  const sichtbareLinie = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  sichtbareLinie.setAttribute("d", kante.path);
+  sichtbareLinie.setAttribute("class", "reaktion-edge");
+  sichtbareLinie.setAttribute("marker-end", "url(#pfeil)");
+  sichtbareLinie.dataset.edgeId = kante.id;
+  svg.appendChild(sichtbareLinie);
+
+  const hitLinie = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  hitLinie.setAttribute("d", kante.path);
+  hitLinie.setAttribute("class", "reaktion-edge-basis");
+  hitLinie.dataset.edgeId = kante.id;
+  hitLinie.onclick = () => reaktionInfoZeigen(kante, "Reaktion");
+  svg.appendChild(hitLinie);
+
+  const beschriftung = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  const firstNumber = kante.path.match(/-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?/);
+  beschriftung.setAttribute("class", "reaktions-beschriftung");
+  beschriftung.dataset.edgeId = kante.id;
+  beschriftung.textContent = kante.label;
+  let labelX = 0, labelY = 0;
+  if (kante.id === "poly") [labelX, labelY] = [145, 220];
+  else if (kante.id === "hydr") [labelX, labelY] = [145, 430];
+  else if (kante.id === "brom2") [labelX, labelY] = [235, 440];
+  else if (kante.id === "hbrhaupt") [labelX, labelY] = [300, 390];
+  else if (kante.id === "hbrneben") [labelX, labelY] = [300, 270];
+  else if (kante.id === "subneben") [labelX, labelY] = [615, 250];
+  else if (kante.id === "oxidalk") [labelX, labelY] = [880, 230];
+  else if (kante.id === "oxidald") [labelX, labelY] = [760, 90];
+  else if (kante.id === "ester") [labelX, labelY] = [540, 90];
+  else if (kante.id === "subhaupt") [labelX, labelY] = [615, 400];
+  else [labelX, labelY] = [830, 400];
+  beschriftung.setAttribute("x", labelX);
+  beschriftung.setAttribute("y", labelY);
+  svg.appendChild(beschriftung);
+});
+
+reaktionen.knoten.forEach(knoten => {
+  const gruppe = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  gruppe.setAttribute("class", "reaktion-node");
+  gruppe.dataset.nodeId = knoten.id;
+  gruppe.innerHTML = `
+    <rect x="${knoten.x}" y="${knoten.y}" width="150" height="82" rx="8"></rect>
+    <text class="formula" x="${knoten.x + 75}" y="${knoten.y + 32}">
+      <tspan>${knoten.formula}</tspan>
+    </text>
+    <text class="name" x="${knoten.x + 75}" y="${knoten.y + 57}">
+      <tspan>${knoten.name}</tspan>
+    </text>`;
+  gruppe.onclick = () => reaktionInfoZeigen(knoten, "Verbindung");
+  svg.appendChild(gruppe);
+});
+
+function benzolRing(x, y) {
+  return `<g transform="translate(${x} ${y})">
+    <polygon points="0,-34 29,-17 29,17 0,34 -29,17 -29,-17" />
+    <polygon points="0,-24 20,-12 20,12 0,24 -20,12 -20,-12" style="stroke-width:1.5" />
+  </g>`;
+}
+
+let mechanismusAktivId = null;
+let mechanismusAktiveStufe = 0;
+
+function mechanismusZeichnen(id, stufe) {
+  mechanismusAktivId = id;
+  mechanismusAktiveStufe = stufe;
+  const mechanismus = document.getElementById("mechanismus");
+  mechanismus.style.display = "block";
+  const bild = document.getElementById("mechanismusSvg");
+  const stufen = document.getElementById("mechanismusStufen");
+  const text = document.getElementById("mechanismusText");
+
+  const datensaetze = {
+    styrol: {
+      namen: ["Struktur", "π-Bindung"],
+      texte: [
+        "Styrol besteht aus einem Benzolring und einer direkt daran gebundenen Vinylgruppe.",
+        "Die blaue Doppelbindung ist die reaktive π-Bindung."
+      ],
+      bilder: [
+        `<g>${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><text x="211" y="83">CH₂</text></g>`,
+        `<g>${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><text x="211" y="83">CH₂</text><text x="146" y="58" class="ladung">π</text></g>`
+      ]
+    },
+    hbrhaupt: {
+      namen: ["1. Start", "2. π-Bindung öffnet", "3. Br⁻ bindet"],
+      texte: [
+        "Ausgangsstoffe: Styrol und HBr. Das Proton greift am äußeren Kohlenstoff an.",
+        "Die Doppelbindung öffnet sich. H bindet an CH₂; am benachbarten Kohlenstoff entsteht das stabilere Carbenium-Ion.",
+        "Br⁻ greift das Carbenium-Ion am benzylicheckständigen Kohlenstoff an. Es entsteht 1-Brom-1-phenylethan."
+      ],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><text x="211" y="83">CH₂</text><text x="260" y="78" class="atom-wasserstoff">H</text><text x="282" y="78" class="atom-brom">Br</text><polyline points="245,78 220,78" style="stroke:#2563eb;stroke-dasharray:6 5"/>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₃</text><text x="145" y="58" class="atom-wasserstoff">H</text><text x="145" y="104" class="ladung">+</text><text x="270" y="78" class="atom-brom">Br⁻</text><polyline points="174,42 158,55" style="stroke:#2563eb;stroke-dasharray:6 5"/>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₃</text><text x="145" y="58" class="atom-brom">Br</text><text x="145" y="104">CH(Br)–CH₃</text><polyline points="230,78 160,78" style="stroke:#2563eb;stroke-dasharray:6 5"/>`
+      ]
+    },
+    hbrneben: {
+      namen: ["1. Start", "2. Umgekehrte Addition", "3. Nebenprodukt"],
+      texte: [
+        "Die umgekehrte Addition führt zum weniger stabilisierten Kation.",
+        "H würde am benzylicheckständigen Kohlenstoff fehlen; das positive Zentrum liegt ungünstiger.",
+        "Nach Br⁻-Angriff entsteht 2-Bromethylbenzol als Nebenprodukt."
+      ],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><text x="211" y="83">CH₂</text><text x="260" y="78" class="atom-wasserstoff">H</text><text x="282" y="78" class="atom-brom">Br</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text><text x="145" y="104" class="ladung">+</text><text x="270" y="78" class="atom-brom">Br⁻</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂Br</text>`
+      ]
+    },
+    brom2: {
+      namen: ["1. Br₂ nähert sich", "2. Bromonium-Ion", "3. Dibromid"],
+      texte: [
+        "Die Doppelbindung polarisiert das Brommolekül.",
+        "Die π-Bindung öffnet sich und ein bromiertes Zwischenion bildet sich.",
+        "Das zweite Br⁻ bindet am anderen Kohlenstoff; beide Doppelbindungs-Kohlenstoffe tragen Br."
+      ],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text><text x="260" y="78" class="atom-brom">Br—Br</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text><text x="158" y="48" class="atom-brom">Br⁺</text><text x="270" y="78" class="atom-brom">Br⁻</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="145" y="58" class="atom-brom">Br</text><text x="211" y="83" class="atom-brom">CH₂Br</text>`
+      ]
+    },
+    hydr: {
+      namen: ["1. H₂", "2. Bindung öffnet sich", "3. Ethylbenzol"],
+      texte: [
+        "Wasserstoff lagert sich am Palladiumkatalysator an.",
+        "Die Doppelbindung wird schrittweise durch H-Atome abgesättigt.",
+        "Es entsteht Ethylbenzol: Ph–CH₂–CH₃."
+      ],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text><text x="260" y="78" class="atom-wasserstoff">H₂ + Pd</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text><text x="145" y="58" class="atom-wasserstoff">H</text><polyline points="250,78 220,78" style="stroke:#2563eb"/>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₃</text><text x="145" y="58" class="atom-wasserstoff">H₂C–</text>`
+      ]
+    },
+    poly: {
+      namen: ["1. Styrol", "2. Radikal greift an", "3. Kette"],
+      texte: [
+        "Viele Styrol-Moleküle liegen nebeneinander.",
+        "Ein Radikal öffnet die Doppelbindung eines Styrol-Moleküls.",
+        "Die Reaktion wiederholt sich und bildet die lange Polystyrol-Kette."
+      ],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line class="pi-aktiv" x1="158" y1="72" x2="205" y2="72"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><line x1="158" y1="78" x2="205" y2="78"/><text x="211" y="83">CH₂</text><text x="250" y="78" class="ladung">R•</text><polyline points="245,78 220,78" style="stroke:#2563eb"/>`,
+        `<text x="18" y="78">[–CH(Ph)–CH₂–]</text><text x="72" y="112" font-size="24">n</text><polyline points="20,120 330,120"/>`
+      ]
+    },
+    subhaupt: {
+      namen: ["1. Bromprodukt", "2. OH⁻ ersetzt Br", "3. Weiterreaktion"],
+      texte: ["Am C–Br-Kohlenstoff liegt ein Bromatom.", "Hydroxid greift an und Brom verlässt die Verbindung.", "Danach ist eine Oxidation zum Keton möglich."],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><text x="145" y="58" class="atom-brom">Br</text><text x="158" y="104">CH–CH₃</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><text x="145" y="58">OH</text><text x="158" y="104" class="atom-brom">Br⁻</text><polyline points="220,78 190,78" style="stroke:#2563eb"/>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><text x="145" y="58">OH</text><text x="158" y="104">Oxidation → C=O</text>`
+      ]
+    },
+    subneben: {
+      namen: ["1. Bromid", "2. OH⁻ ersetzt Br", "3. Primärer Alkohol"],
+      texte: ["Das C–Br-Zentrum wird nucleophil angegriffen.", "Br verlässt als Bromid.", "Es entsteht 2-Phenylethanol."],
+      bilder: [
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><text x="158" y="104" class="atom-brom">CH₂Br</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><text x="158" y="104">CH₂OH</text><text x="260" y="78" class="atom-brom">Br⁻</text>`,
+        `${benzolRing(78,78)}<line x1="107" y1="78" x2="158" y2="78"/><text x="158" y="104">CH₂–OH</text>`
+      ]
+    }
+  };
+
+  const daten = datensaetze[id] || datensaetze.styrol;
+  stufen.innerHTML = daten.namen.map((name, i) =>
+    `<button class="${i === stufe ? "aktiv" : ""}" data-stufe="${i}">${i + 1}. ${name.replace(/^\d+\.\s{0,}/, "")}</button>`
+  ).join("");
+  stufen.querySelectorAll("button").forEach(button =>
+    button.onclick = () => mechanismusZeichnen(id, Number(button.dataset.stufe))
+  );
+  bild.innerHTML = daten.bilder[Math.min(stufe, daten.bilder.length - 1)];
+  text.textContent = daten.texte[Math.min(stufe, daten.texte.length - 1)];
+}
+
+function reaktionInfoZeigen(daten, art) {
+  const info = document.getElementById("reaktionsInfo");
+  info.innerHTML = `<span class="typ">${art}: ${daten.typ}</span>
+    <h3>${daten.formula || daten.label}</h3>
+    <p>${daten.info}</p>
+    <div id="mechanismus" style="display:none">
+      <svg id="mechanismusSvg" viewBox="0 0 360 180" role="img" aria-label="Strukturformel und Reaktionsmechanismus"></svg>
+      <div id="mechanismusStufen"></div>
+      <p id="mechanismusText"></p>
+    </div>`;
+
+  const mechanikId = daten.id && ["hbrhaupt", "hbrneben", "brom2", "hydr", "poly", "subhaupt", "subneben"].includes(daten.id)
+    ? daten.id
+    : (daten.id === "styrol" ? "styrol" : null);
+  if (mechanikId) mechanismusZeichnen(mechanikId, 0);
+}
+
+document.getElementById("reaktionsOeffnen").onclick = () => {
+  document.getElementById("reaktionsfenster").classList.add("offen");
+  document.querySelector(".maplibregl-control-container").style.display = "none";
+};
+document.getElementById("reaktionenZurueck").onclick = () => {
+  document.getElementById("reaktionsfenster").classList.remove("offen");
+  document.querySelector(".maplibregl-control-container").style.display = "";
+  reaktionReset();
+};
+
+let reaktionsIndex = -1;
+let reaktionsTimer = null;
+let reaktionsMechanismusTimer = null;
+const reaktionsAblauf = ["poly", "hydr", "brom2", "hbrhaupt", "hbrneben", "subneben", "oxidalk", "oxidald", "ester", "subhaupt", "kmno"];
+
+function reaktionReset() {
+  clearInterval(reaktionsTimer);
+  reaktionsTimer = null;
+  clearTimeout(reaktionsMechanismusTimer);
+  reaktionsMechanismusTimer = null;
+  reaktionsIndex = -1;
+  document.querySelectorAll(".reaktion-edge.aktiv").forEach(el => el.classList.remove("aktiv"));
+  document.querySelectorAll(".reaktion-node.aktiv").forEach(el => el.classList.remove("aktiv"));
+  document.getElementById("reaktionenStart").textContent = "Ablauf starten";
+}
+
+function reaktionNaechsterSchritt() {
+  reaktionsIndex++;
+  if (reaktionsIndex >= reaktionsAblauf.length) {
+    reaktionReset();
+    reaktionsIndex = reaktionsAblauf.length - 1;
+    reaktionsTimer = null;
+    return;
+  }
+  document.querySelectorAll(".reaktion-edge.aktiv, .reaktion-node.aktiv").forEach(el => el.classList.remove("aktiv"));
+  const id = reaktionsAblauf[reaktionsIndex];
+  document.querySelectorAll(`.reaktion-edge[data-edge-id="${id}"]`).forEach(el => el.classList.add("aktiv"));
+  const kante = reaktionen.kanten.find(k => k.id === id);
+  if (kante) {
+    const ziel = document.querySelector(`.reaktion-node[data-node-id="${kante.to}"]`);
+    if (ziel) ziel.classList.add("aktiv");
+    reaktionInfoZeigen(kante, "Reaktion");
+    if (["hbrhaupt", "hbrneben", "brom2", "hydr", "poly", "subhaupt", "subneben"].includes(kante.id)) {
+      mechanismusZeichnen(kante.id, 0);
+      if (reaktionsTimer) {
+        clearTimeout(reaktionsMechanismusTimer);
+        reaktionsMechanismusTimer = setTimeout(() => mechanismusZeichnen(kante.id, 1), 700);
+        setTimeout(() => {
+          if (mechanismusAktivId === kante.id) mechanismusZeichnen(kante.id, 2);
+        }, 1400);
+      }
+    }
+  }
+}
+
+document.getElementById("reaktionenStart").onclick = e => {
+  if (reaktionsTimer) {
+    clearInterval(reaktionsTimer);
+    reaktionsTimer = null;
+    e.target.textContent = "Ablauf fortsetzen";
+  } else {
+    reaktionReset();
+    reaktionsTimer = setInterval(() => {
+      reaktionNaechsterSchritt();
+      if (reaktionsIndex >= reaktionsAblauf.length - 1) {
+        clearInterval(reaktionsTimer);
+        reaktionsTimer = null;
+        e.target.textContent = "Ablauf starten";
+      }
+    }, 1400);
+    reaktionNaechsterSchritt();
+    e.target.textContent = "Ablauf stoppen";
+  }
+};
+document.getElementById("reaktionenSchritt").onclick = () => {
+  if (reaktionsTimer) {
+    clearInterval(reaktionsTimer);
+    reaktionsTimer = null;
+  }
+  reaktionNaechsterSchritt();
+};
+*/
+
+</script>
+</body>
+</html>
